@@ -5,19 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>English Friend</title>
 <style>
-  body { font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 16px; text-align: center; }
+  * { box-sizing: border-box; }
+  body { font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 12px; text-align: center; }
+  h2 { margin: 6px 0; }
   input { font-size: 18px; padding: 8px; width: 60%; }
   button { font-size: 18px; padding: 10px 16px; margin: 6px; border-radius: 10px; border: none; background: #e6e6e6; }
-  #talk { font-size: 28px; padding: 24px 32px; width: 100%; background: #4a90e2; color: #fff; }
+  #msg, #left { color: #555; min-height: 22px; margin: 6px 0; }
+
+  /* 카카오톡처럼: 왼쪽은 친구(AI), 오른쪽은 나(아이) */
+  #log { height: 55vh; overflow-y: auto; background: #b2c7d9; border-radius: 12px;
+         padding: 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 10px; }
+  #log[hidden] { display: none; }
+  .row { display: flex; flex-direction: column; max-width: 80%; }
+  .row.ai { align-self: flex-start; }
+  .row.me { align-self: flex-end; align-items: flex-end; }
+  .who { font-size: 13px; color: #334; margin: 0 0 3px 4px; }
+  .bubble { padding: 9px 12px; border-radius: 14px; font-size: 19px; line-height: 1.35; word-break: break-word; }
+  .ai .bubble { background: #fff; border-top-left-radius: 4px; }
+  .me .bubble { background: #fee500; border-top-right-radius: 4px; }
+  .ko { font-size: 15px; color: #667; margin-top: 5px; padding-top: 5px; border-top: 1px dashed #ccd; }
+  .ko:empty { display: none; }
+
+  #talk { font-size: 24px; padding: 16px 24px; width: 100%; margin: 8px 0 0; background: #4a90e2; color: #fff; }
   #talk:disabled { background: #bbb; }
-  #en { min-height: 80px; font-size: 22px; margin: 16px 0; }
-  #msg, #left { color: #555; min-height: 24px; }
-  #chat { display: flex; gap: 6px; margin-top: 10px; }
+  #chat { display: flex; gap: 6px; margin-top: 8px; }
   #chat[hidden] { display: none; }
   #typed { flex: 1; width: auto; border: 1px solid #bbb; border-radius: 10px; }
   #send { margin: 0; background: #4a90e2; color: #fff; }
   #send:disabled { background: #bbb; }
-  #me { min-height: 24px; color: #2a7a2a; font-size: 18px; margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -32,15 +47,15 @@
 <div id="main" hidden>
   <p id="left"></p>
   <button id="start" onclick="startLesson()">시작하기</button>
+  <!-- 대화 창: 저장하지 않고 화면에만 보여요 -->
+  <div id="log" hidden></div>
+  <div id="msg"></div>
   <button id="talk" hidden onclick="toggleTalk()" disabled>말하기</button>
   <!-- 말 대신 글자로도 보낼 수 있어요 -->
   <form id="chat" hidden onsubmit="sendText(); return false;">
     <input id="typed" type="text" maxlength="200" autocomplete="off" placeholder="글자로 써도 돼요" disabled>
     <button id="send" type="submit" disabled>보내기</button>
   </form>
-  <div id="me"></div>
-  <div id="en"></div>
-  <div id="msg"></div>
   <button onclick="endLesson('USER')">잠깐 쉴래요</button>
 </div>
 
@@ -59,8 +74,10 @@ const $ = id => document.getElementById(id);
 
 let code = localStorage.getItem('code');
 let ws = null, sessionId = null, deadline = 0, ready = false;
-let aiTalking = false, recording = false, ending = false, line = '';
+let aiTalking = false, recording = false, ending = false;
 let micStream = null, micCtx = null, micNode = null, playCtx = null, playTime = 0, tick = null;
+let aiRow = null, meRow = null;   // 지금 채우고 있는 말풍선
+let HINT = '말하기 버튼을 누르거나 글자로 써 보세요';
 
 async function post(body) {
   // text/plain으로 보내야 브라우저가 사전 확인 요청을 보내지 않아요.
@@ -89,6 +106,52 @@ async function showMain() {
 
 window.onload = () => { if (code) showMain(); };
 
+// ---------- 말풍선 ----------
+// who: 'ai'(왼쪽, 친구) 또는 'me'(오른쪽, 나)
+function addRow(who, text) {
+  const row = document.createElement('div');
+  row.className = 'row ' + who;
+  if (who === 'ai') {
+    const name = document.createElement('div');
+    name.className = 'who';
+    name.textContent = '친구';
+    row.appendChild(name);
+  }
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  const en = document.createElement('div');
+  en.className = 'en';
+  en.textContent = text || '';
+  b.appendChild(en);
+  if (who === 'ai') {
+    const ko = document.createElement('div');
+    ko.className = 'ko';
+    b.appendChild(ko);
+  }
+  row.appendChild(b);
+  $('log').appendChild(row);
+  scrollDown();
+  return row;
+}
+function setRowText(row, text) { row.querySelector('.en').textContent = text; scrollDown(); }
+function scrollDown() { $('log').scrollTop = $('log').scrollHeight; }
+
+// AI 대답 한 줄에 한국어 자막을 달아요. 실패해도 대화는 계속돼요.
+async function addKorean(row) {
+  const text = row.querySelector('.en').textContent.trim();
+  const ko = row.querySelector('.ko');
+  if (!text) return;
+  ko.textContent = '…';
+  try {
+    const r = await post({ action: 'translate', code: code, text: text });
+    ko.textContent = r.ko || '';
+  } catch (e) {
+    ko.textContent = '';
+  }
+  scrollDown();
+}
+
+// ---------- 수업 ----------
 async function startLesson() {
   $('start').disabled = true;
   // 소리 재생은 버튼을 누른 순간에 만들어야 브라우저가 막지 않아요.
@@ -116,7 +179,7 @@ async function startLesson() {
     micStream = null;
   }
 
-  // 임시 토큰은 한 번만 쓰여요.
+  // 임시 토큰은 한 번만 쓰여요. 연결 설정은 서버가 토큰에 묶어 두었어요.
   const url = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token);
   ws = new WebSocket(url);
   ws.onopen = () => ws.send(JSON.stringify({ setup: {
@@ -124,7 +187,6 @@ async function startLesson() {
     generationConfig: { responseModalities: ['AUDIO'] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
-    // 아이가 누르는 버튼으로만 말 차례를 나눠요 (자동 감지 끔)
     realtimeInputConfig: { automaticActivityDetection: { disabled: true } }
   } }));
   ws.onmessage = async ev => {
@@ -135,6 +197,8 @@ async function startLesson() {
   ws.onclose = () => endLesson('CLOSED');
 
   $('start').hidden = true;
+  $('log').hidden = false;
+  $('log').innerHTML = '';
   $('talk').hidden = !micStream;      // 마이크가 없으면 말하기 버튼은 숨기고 글자만 써요
   HINT = micStream ? '말하기 버튼을 누르거나 글자로 써 보세요' : '마이크가 꺼져 있어요. 글자로 써서 보내 보세요';
   $('chat').hidden = false;
@@ -160,23 +224,26 @@ function onMsg(m) {
   ((sc.modelTurn && sc.modelTurn.parts) || []).forEach(p => {
     if (p.inlineData) playPCM(p.inlineData.data);
   });
-  // 아이가 말로 한 내용도 글자로 보여 줘요.
-  if (sc.inputTranscription && sc.inputTranscription.text) {
-    $('me').textContent += sc.inputTranscription.text;
+  // 아이가 말로 한 내용은 오른쪽 말풍선에 글자로 보여 줘요.
+  if (sc.inputTranscription && sc.inputTranscription.text && meRow) {
+    const cur = meRow.querySelector('.en').textContent;
+    setRowText(meRow, (cur === '🎤 …' ? '' : cur) + sc.inputTranscription.text);
   }
+  // AI 대답은 왼쪽 말풍선에 이어 붙여요.
   if (sc.outputTranscription && sc.outputTranscription.text) {
-    line += sc.outputTranscription.text;
-    $('en').textContent = line;
+    if (!aiRow) aiRow = addRow('ai', '');
+    setRowText(aiRow, aiRow.querySelector('.en').textContent + sc.outputTranscription.text);
   }
   if (sc.turnComplete) {
     aiTalking = false;
-    line = '';
+    if (meRow && meRow.querySelector('.en').textContent === '🎤 …') setRowText(meRow, '🎤');
+    if (aiRow) addKorean(aiRow);
+    aiRow = null;
+    meRow = null;
     setTalk();
     $('msg').textContent = HINT;
   }
 }
-
-let HINT = '말하기 버튼을 누르거나 글자로 써 보세요';
 
 function setTalk() {
   $('talk').disabled = !ready || aiTalking;
@@ -193,9 +260,9 @@ async function sendText() {
   if (!text || !ready || aiTalking || recording || ending) return;
   if (playCtx.state === 'suspended') await playCtx.resume();
   $('typed').value = '';
-  $('me').textContent = '나: ' + text;
-  line = '';
-  $('en').textContent = '';
+  addRow('me', text);
+  meRow = null;
+  aiRow = null;
   ws.send(JSON.stringify({ clientContent: {
     turns: [{ role: 'user', parts: [{ text: text }] }],
     turnComplete: true
@@ -231,9 +298,8 @@ async function toggleTalk() {
     if (micCtx.state === 'suspended') await micCtx.resume();
     if (playCtx.state === 'suspended') await playCtx.resume();
     recording = true;
-    line = '';
-    $('en').textContent = '';
-    $('me').textContent = '나: ';
+    aiRow = null;
+    meRow = addRow('me', '🎤 …');   // 말한 글자가 오면 여기에 채워요
     ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = micCtx.createScriptProcessor(4096, 1, 1);
