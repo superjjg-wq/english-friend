@@ -2,65 +2,154 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b2c7d9">
 <title>English Friend</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 12px; text-align: center; }
-  h2 { margin: 6px 0; }
-  input { font-size: 18px; padding: 8px; width: 60%; }
-  button { font-size: 18px; padding: 10px 16px; margin: 6px; border-radius: 10px; border: none; background: #e6e6e6; }
-  #msg, #left { color: #555; min-height: 22px; margin: 6px 0; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+         background: #dfe6ee; color: #1e1e1e; -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; cursor: pointer; border: none; }
+  button:disabled { cursor: default; }
+  [hidden] { display: none !important; }
 
-  /* 카카오톡처럼: 왼쪽은 친구(AI), 오른쪽은 나(아이) */
-  #log { height: 55vh; overflow-y: auto; background: #b2c7d9; border-radius: 12px;
-         padding: 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 10px; }
-  #log[hidden] { display: none; }
-  .row { display: flex; flex-direction: column; max-width: 80%; }
-  .row.ai { align-self: flex-start; }
-  .row.me { align-self: flex-end; align-items: flex-end; }
-  .who { font-size: 13px; color: #334; margin: 0 0 3px 4px; }
-  .bubble { padding: 9px 12px; border-radius: 14px; font-size: 19px; line-height: 1.35; word-break: break-word; }
+  /* 휴대폰 화면처럼 가운데 한 칸 */
+  .app { max-width: 480px; height: 100vh; height: 100dvh; margin: 0 auto; position: relative;
+         display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 0 24px rgba(0,0,0,.08); }
+
+  /* ---------- 코드 입력 화면 ---------- */
+  #login { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           padding: 32px 28px; background: #fee500; text-align: center; }
+  .logo { width: 96px; height: 96px; border-radius: 32px; background: #fff; display: grid; place-items: center;
+          font-size: 54px; box-shadow: 0 6px 18px rgba(60,30,30,.15); margin-bottom: 18px; }
+  #login h1 { margin: 0; font-size: 28px; color: #3c1e1e; letter-spacing: -0.5px; }
+  #login .lead { margin: 6px 0 28px; color: #5a4a3a; font-size: 15px; }
+  #loginForm { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 10px; }
+  #code { width: 100%; font-size: 24px; text-align: center; letter-spacing: 8px; padding: 14px;
+          border: none; border-radius: 14px; background: #fff; outline: none; }
+  #code:focus { box-shadow: 0 0 0 3px rgba(60,30,30,.25); }
+  #enter { padding: 15px; border-radius: 14px; background: #3c1e1e; color: #fff; font-size: 18px; font-weight: 600; }
+  #enter:disabled { opacity: .5; }
+  #err { min-height: 22px; margin-top: 4px; color: #b3261e; font-size: 15px; }
+  .note { margin-top: 26px; font-size: 13px; color: #7a6a4a; }
+
+  /* ---------- 대화 화면 ---------- */
+  #chatScreen { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #b2c7d9; }
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+           padding-top: max(10px, env(safe-area-inset-top)); background: rgba(178,199,217,.96);
+           border-bottom: 1px solid rgba(0,0,0,.05); }
+  header .title { flex: 1; text-align: center; }
+  header .title b { display: block; font-size: 17px; }
+  #sub { font-size: 12px; color: #4b5a6a; }
+  .hbtn { min-width: 64px; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.55);
+          color: #2c3e50; font-size: 14px; }
+  #rest { background: #fff; }
+  .hspace { min-width: 64px; }
+
+  #log { flex: 1; overflow-y: auto; padding: 14px 10px 18px; display: flex; flex-direction: column; gap: 10px;
+         scroll-behavior: smooth; }
+
+  /* 시스템 알림 (가운데 작은 알약) */
+  .sys { align-self: center; background: rgba(0,0,0,.13); color: #fff; font-size: 12.5px;
+         padding: 4px 12px; border-radius: 12px; margin: 4px 0; }
+
+  /* 처음 화면 인사 카드 */
+  .welcome { margin: auto; text-align: center; color: #2c3e50; padding: 20px; }
+  .welcome .logo { margin: 0 auto 14px; width: 84px; height: 84px; font-size: 46px; border-radius: 28px; }
+  .welcome b { font-size: 19px; display: block; }
+  .welcome p { margin: 6px 0 0; font-size: 14px; color: #4b5a6a; line-height: 1.5; }
+
+  /* 말풍선: 왼쪽은 친구(AI), 오른쪽은 나 */
+  .row { display: flex; gap: 8px; max-width: 100%; animation: pop .18s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .row.ai { align-self: flex-start; padding-right: 48px; }
+  .row.me { align-self: flex-end; padding-left: 64px; }
+  .avatar { flex: none; width: 40px; height: 40px; border-radius: 15px; background: #fff;
+            display: grid; place-items: center; font-size: 23px; }
+  .col { display: flex; flex-direction: column; min-width: 0; }
+  .name { font-size: 12.5px; color: #3d4b59; margin: 1px 0 4px 2px; }
+  .line { display: flex; align-items: flex-end; gap: 5px; min-width: 0; }
+  .time { flex: none; font-size: 10.5px; color: #4b5a6a; margin-bottom: 2px; }
+  .bubble { position: relative; padding: 9px 12px; border-radius: 16px; font-size: 17px; line-height: 1.42;
+            word-break: break-word; min-width: 0; box-shadow: 0 1px 1px rgba(0,0,0,.04); }
   .ai .bubble { background: #fff; border-top-left-radius: 4px; }
   .me .bubble { background: #fee500; border-top-right-radius: 4px; }
-  .ko { font-size: 15px; color: #667; margin-top: 5px; padding-top: 5px; border-top: 1px dashed #ccd; }
+  .ko { font-size: 14.5px; color: #66727f; margin-top: 7px; padding-top: 7px; border-top: 1px solid #edf0f3; }
   .ko:empty { display: none; }
+  .ko.wait { color: #a7b0b9; }
 
-  #talk { font-size: 24px; padding: 16px 24px; width: 100%; margin: 8px 0 0; background: #4a90e2; color: #fff; }
-  #talk:disabled { background: #bbb; }
-  #chat { display: flex; gap: 6px; margin-top: 8px; }
-  #chat[hidden] { display: none; }
-  #typed { flex: 1; width: auto; border: 1px solid #bbb; border-radius: 10px; }
-  #send { margin: 0; background: #4a90e2; color: #fff; }
-  #send:disabled { background: #bbb; }
+  /* 친구가 생각 중일 때 점 세 개 */
+  .typing .en { display: flex; gap: 4px; padding: 6px 2px; }
+  .typing .en i { width: 7px; height: 7px; border-radius: 50%; background: #9aa5b1; animation: blink 1.2s infinite; }
+  .typing .en i:nth-child(2) { animation-delay: .2s; }
+  .typing .en i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  /* ---------- 아래쪽 입력 ---------- */
+  footer { background: #fff; padding: 8px 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  #hint { text-align: center; font-size: 12.5px; color: #7b8794; min-height: 17px; margin-bottom: 6px; }
+  #startBtn { width: 100%; padding: 15px; border-radius: 14px; background: #fee500; color: #3c1e1e;
+              font-size: 18px; font-weight: 700; }
+  #startBtn:disabled { background: #eceff2; color: #9aa5b1; }
+  #bar { display: flex; align-items: center; gap: 8px; }
+  #talk { flex: none; height: 46px; min-width: 46px; border-radius: 23px; background: #fee500; font-size: 21px;
+          display: grid; place-items: center; padding: 0 12px; transition: background .15s; }
+  #talk:disabled, #send:disabled { opacity: .4; }
+  #typed { flex: 1; min-width: 0; height: 46px; border: none; border-radius: 23px; background: #f1f3f5;
+           padding: 0 16px; font-size: 16px; outline: none; }
+  #typed:focus { box-shadow: 0 0 0 2px #fee500 inset; }
+  #send { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #fee500; color: #3c1e1e;
+          font-size: 19px; font-weight: 700; }
+  /* 말하는 중에는 버튼 하나만 크게 */
+  #bar.rec #typed, #bar.rec #send { display: none; }
+  #bar.rec #talk { flex: 1; background: #ff5a5f; color: #fff; font-size: 17px; font-weight: 700;
+                   animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,90,95,.45); } 50% { box-shadow: 0 0 0 8px rgba(255,90,95,0); } }
 </style>
 </head>
 <body>
-<h2>English Friend</h2>
+<div class="app">
 
-<div id="login">
-  <p>코드를 입력하세요</p>
-  <input id="code" type="password" inputmode="numeric">
-  <button onclick="saveCode()">확인</button>
-</div>
+  <!-- 코드 입력: 들어올 때마다 입력해요. 기기에 저장하지 않아요. -->
+  <section id="login">
+    <div class="logo">🦊</div>
+    <h1>English Friend</h1>
+    <p class="lead">영어 친구랑 이야기해 볼까?</p>
+    <form id="loginForm" onsubmit="login(); return false;">
+      <input id="code" type="password" inputmode="numeric" autocomplete="off" placeholder="코드 입력" aria-label="코드">
+      <button id="enter" type="submit">들어가기</button>
+    </form>
+    <div id="err"></div>
+    <div class="note">창을 닫으면 자동으로 나가져요</div>
+  </section>
 
-<div id="main" hidden>
-  <p id="left"></p>
-  <button id="start" onclick="startLesson()">시작하기</button>
-  <!-- 대화 창: 저장하지 않고 화면에만 보여요 -->
-  <div id="log" hidden></div>
-  <div id="msg"></div>
-  <button id="talk" hidden onclick="toggleTalk()" disabled>말하기</button>
-  <!-- 말 대신 글자로도 보낼 수 있어요 -->
-  <form id="chat" hidden onsubmit="sendText(); return false;">
-    <input id="typed" type="text" maxlength="200" autocomplete="off" placeholder="글자로 써도 돼요" disabled>
-    <button id="send" type="submit" disabled>보내기</button>
-  </form>
-  <button onclick="endLesson('USER')">잠깐 쉴래요</button>
+  <!-- 대화 화면 -->
+  <section id="chatScreen" hidden>
+    <header>
+      <button class="hbtn" onclick="logout()">나가기</button>
+      <div class="title"><b>영어 친구</b><span id="sub"></span></div>
+      <button id="rest" class="hbtn" onclick="endLesson('USER')" hidden>쉬기</button>
+      <span id="restSpace" class="hspace"></span>
+    </header>
+
+    <!-- 대화는 저장하지 않고 화면에만 보여요 -->
+    <div id="log"></div>
+
+    <footer>
+      <div id="hint"></div>
+      <button id="startBtn" onclick="startLesson()">대화 시작하기</button>
+      <form id="bar" hidden onsubmit="sendText(); return false;">
+        <button id="talk" type="button" onclick="toggleTalk()" disabled aria-label="말하기">🎤</button>
+        <input id="typed" type="text" maxlength="200" autocomplete="off" placeholder="영어로 써도 돼요" disabled>
+        <button id="send" type="submit" disabled aria-label="보내기">➤</button>
+      </form>
+    </footer>
+  </section>
 </div>
 
 <script>
-// 배포한 Apps Script 웹 앱 주소로 바꾸세요. 가족 코드는 여기에 적지 마세요.
+// 배포한 Apps Script 웹 앱 주소예요. 가족 코드는 여기에 적지 마세요.
 const SERVER = 'https://script.google.com/macros/s/AKfycby777XHCVrH1WqQGkDltO9sZNCFpBQFVq7q0kWqXdRZX-lfesrMPknOctBi0rmBYFRXAw/exec';
 
 const MSG = {
@@ -72,12 +161,15 @@ const MSG = {
 };
 const $ = id => document.getElementById(id);
 
-let code = localStorage.getItem('code');
+// 코드는 이 창의 메모리에만 있어요. 창을 닫거나 새로고침하면 사라져서 다시 입력해야 해요.
+let code = null;
+try { localStorage.removeItem('code'); } catch (e) {}   // 예전 버전이 저장해 둔 코드도 지워요
+
 let ws = null, sessionId = null, deadline = 0, ready = false;
 let aiTalking = false, recording = false, ending = false;
 let micStream = null, micCtx = null, micNode = null, playCtx = null, playTime = 0, tick = null;
 let aiRow = null, meRow = null;   // 지금 채우고 있는 말풍선
-let HINT = '말하기 버튼을 누르거나 글자로 써 보세요';
+let HINT = '';
 
 async function post(body) {
   // text/plain으로 보내야 브라우저가 사전 확인 요청을 보내지 않아요.
@@ -85,98 +177,169 @@ async function post(body) {
   return r.json();
 }
 
-function saveCode() {
-  code = $('code').value.trim();
-  if (!code) return;
-  localStorage.setItem('code', code);
-  showMain();
-}
-
-async function showMain() {
-  const s = await post({ action: 'status', code: code });
-  if (s.error) {
-    localStorage.removeItem('code');
-    alert(MSG[s.error] || MSG.SERVER_ERROR);
-    return;
+// ---------- 들어가기 / 나가기 ----------
+async function login() {
+  const v = $('code').value.trim();
+  if (!v) { $('err').textContent = '코드를 입력해 주세요'; return; }
+  $('enter').disabled = true;
+  $('err').textContent = '확인하고 있어요...';
+  try {
+    const s = await post({ action: 'status', code: v });
+    if (s.error) { $('err').textContent = MSG[s.error] || MSG.SERVER_ERROR; return; }
+    code = v;
+    $('code').value = '';
+    $('err').textContent = '';
+    openChat(s.remainingTodaySec);
+  } catch (e) {
+    $('err').textContent = '인터넷 연결을 확인해 주세요';
+  } finally {
+    $('enter').disabled = false;
   }
-  $('login').hidden = true;
-  $('main').hidden = false;
-  $('left').textContent = '오늘 남은 시간: ' + Math.floor(s.remainingTodaySec / 60) + '분';
 }
 
-window.onload = () => { if (code) showMain(); };
+function openChat(sec) {
+  $('login').hidden = true;
+  $('chatScreen').hidden = false;
+  $('log').innerHTML =
+    '<div class="welcome" id="welcome"><div class="logo">🦊</div>' +
+    '<b>안녕! 나는 영어 친구야</b>' +
+    '<p>말하기 버튼을 누르고 영어로 말하거나<br>글자로 써서 보내 봐</p></div>';
+  showStart(sec, '대화 시작하기');
+}
+
+// 대화를 시작하기 전/끝난 뒤의 아래쪽 화면
+function showStart(sec, label) {
+  const min = Math.floor((sec || 0) / 60);
+  $('sub').textContent = '오늘 남은 시간 ' + min + '분';
+  $('bar').hidden = true;
+  $('rest').hidden = true;
+  $('restSpace').hidden = false;
+  $('startBtn').hidden = false;
+  $('startBtn').disabled = sec <= 0;
+  $('startBtn').textContent = sec <= 0 ? '오늘은 다 했어요. 내일 만나요!' : label;
+  $('hint').textContent = '';
+}
+
+async function logout() {
+  if (sessionId) await endLesson('USER');
+  code = null;
+  $('log').innerHTML = '';
+  $('chatScreen').hidden = true;
+  $('login').hidden = false;
+  $('err').textContent = '';
+  $('code').focus();
+}
+
+// 창을 닫으면 진행 중인 수업도 끝내서, 쓴 시간만 기록되게 해요.
+window.addEventListener('pagehide', () => {
+  if (!sessionId) return;
+  try {
+    navigator.sendBeacon(SERVER, new Blob([JSON.stringify({ action: 'end', sessionId: sessionId })], { type: 'text/plain' }));
+  } catch (e) {}
+});
 
 // ---------- 말풍선 ----------
-// who: 'ai'(왼쪽, 친구) 또는 'me'(오른쪽, 나)
+function now() {
+  return new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+// who: 'ai'(왼쪽, 친구) 또는 'me'(오른쪽, 나). text가 비어 있으면 '생각 중' 점 세 개를 보여요.
 function addRow(who, text) {
-  const row = document.createElement('div');
-  row.className = 'row ' + who;
+  const w = $('welcome');
+  if (w) w.remove();
+  const row = el('div', 'row ' + who);
+  const bubble = el('div', 'bubble');
+  const en = el('div', 'en');
+  bubble.appendChild(en);
+  const time = el('span', 'time', now());
+  const line = el('div', 'line');
+
   if (who === 'ai') {
-    const name = document.createElement('div');
-    name.className = 'who';
-    name.textContent = '친구';
-    row.appendChild(name);
+    bubble.appendChild(el('div', 'ko'));
+    row.appendChild(el('div', 'avatar', '🦊'));
+    const col = el('div', 'col');
+    col.appendChild(el('div', 'name', '영어 친구'));
+    line.appendChild(bubble);
+    line.appendChild(time);
+    col.appendChild(line);
+    row.appendChild(col);
+  } else {
+    line.appendChild(time);
+    line.appendChild(bubble);
+    row.appendChild(line);
   }
-  const b = document.createElement('div');
-  b.className = 'bubble';
-  const en = document.createElement('div');
-  en.className = 'en';
-  en.textContent = text || '';
-  b.appendChild(en);
-  if (who === 'ai') {
-    const ko = document.createElement('div');
-    ko.className = 'ko';
-    b.appendChild(ko);
-  }
-  row.appendChild(b);
+  if (text) en.textContent = text;
+  else { row.classList.add('typing'); en.innerHTML = '<i></i><i></i><i></i>'; }
   $('log').appendChild(row);
   scrollDown();
   return row;
 }
-function setRowText(row, text) { row.querySelector('.en').textContent = text; scrollDown(); }
-function scrollDown() { $('log').scrollTop = $('log').scrollHeight; }
+function getText(row) { return row.classList.contains('typing') ? '' : row.querySelector('.en').textContent; }
+function setRowText(row, text) {
+  row.classList.remove('typing');
+  row.querySelector('.en').textContent = text;
+  scrollDown();
+}
+function addSystem(text) { $('log').appendChild(el('div', 'sys', text)); scrollDown(); }
+function scrollDown() { const l = $('log'); l.scrollTop = l.scrollHeight; }
 
 // AI 대답 한 줄에 한국어 자막을 달아요. 실패해도 대화는 계속돼요.
 async function addKorean(row) {
-  const text = row.querySelector('.en').textContent.trim();
+  const text = getText(row).trim();
   const ko = row.querySelector('.ko');
-  if (!text) return;
-  ko.textContent = '…';
+  if (!text || !ko) return;
+  ko.textContent = '한국어 자막 만드는 중…';
+  ko.classList.add('wait');
   try {
     const r = await post({ action: 'translate', code: code, text: text });
     ko.textContent = r.ko || '';
   } catch (e) {
     ko.textContent = '';
   }
+  ko.classList.remove('wait');
   scrollDown();
 }
 
 // ---------- 수업 ----------
 async function startLesson() {
-  $('start').disabled = true;
-  // 소리 재생은 버튼을 누른 순간에 만들어야 브라우저가 막지 않아요.
-  // 마이크용 오디오도 여기서 같이 만들어요. 서버를 기다린 뒤에 만들면 크롬이 '일시정지' 상태로 만들어서 마이크 소리가 안 나가요.
+  if (!code || sessionId) return;
+  $('startBtn').disabled = true;
+  $('hint').textContent = '친구를 부르는 중...';
+  // 소리 재생과 마이크용 오디오는 버튼을 누른 순간에 만들어야 브라우저가 막지 않아요.
   playCtx = new AudioContext();
   micCtx = new AudioContext();
-  const r = await post({ action: 'start', code: code });
+  let r;
+  try {
+    r = await post({ action: 'start', code: code });
+  } catch (e) {
+    r = { error: 'SERVER_ERROR' };
+  }
   if (r.error) {
-    alert(MSG[r.error] || MSG.SERVER_ERROR);
     playCtx.close();
     micCtx.close();
-    $('start').disabled = false;
+    $('hint').textContent = MSG[r.error] || MSG.SERVER_ERROR;
+    $('startBtn').disabled = (r.error === 'DAILY_LIMIT' || r.error === 'START_LIMIT');
     return;
   }
   sessionId = r.sessionId;
   deadline = Date.now() + r.reservedSec * 1000;
   ending = false;
+  ready = false;
+  aiTalking = false;
+  playTime = 0;
 
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
     });
   } catch (e) {
-    // 마이크가 없어도 글자로는 대화할 수 있어요.
-    micStream = null;
+    micStream = null;   // 마이크가 없어도 글자로는 대화할 수 있어요.
   }
 
   // 임시 토큰은 한 번만 쓰여요. 연결 설정은 서버가 토큰에 묶어 두었어요.
@@ -193,28 +356,29 @@ async function startLesson() {
     const text = ev.data instanceof Blob ? await ev.data.text() : ev.data;
     onMsg(JSON.parse(text));
   };
-  ws.onerror = () => { $('msg').textContent = '연결 오류'; };
   ws.onclose = () => endLesson('CLOSED');
 
-  $('start').hidden = true;
-  $('log').hidden = false;
-  $('log').innerHTML = '';
+  $('startBtn').hidden = true;
+  $('bar').hidden = false;
+  $('rest').hidden = false;
+  $('restSpace').hidden = true;
   $('talk').hidden = !micStream;      // 마이크가 없으면 말하기 버튼은 숨기고 글자만 써요
-  HINT = micStream ? '말하기 버튼을 누르거나 글자로 써 보세요' : '마이크가 꺼져 있어요. 글자로 써서 보내 보세요';
-  $('chat').hidden = false;
-  $('msg').textContent = '잠시만요...';
+  HINT = micStream ? '🎤를 누르고 말하거나, 영어로 써서 보내 봐' : '마이크가 꺼져 있어요. 글자로 써서 보내 봐';
+  addSystem('대화를 시작했어요');
+  setTalk();
   tick = setInterval(checkTime, 1000);
+  checkTime();
 }
 
 function onMsg(m) {
   if (m.setupComplete) {
     ready = true;
     setTalk();
-    $('msg').textContent = HINT;
+    $('hint').textContent = HINT;
     return;
   }
   if (m.error) {
-    $('msg').textContent = MSG.SERVER_ERROR;
+    addSystem(MSG.SERVER_ERROR);
     endLesson('ERROR');
     return;
   }
@@ -232,26 +396,32 @@ function onMsg(m) {
   // AI 대답은 왼쪽 말풍선에 이어 붙여요.
   if (sc.outputTranscription && sc.outputTranscription.text) {
     if (!aiRow) aiRow = addRow('ai', '');
-    setRowText(aiRow, aiRow.querySelector('.en').textContent + sc.outputTranscription.text);
+    setRowText(aiRow, getText(aiRow) + sc.outputTranscription.text);
   }
   if (sc.turnComplete) {
     aiTalking = false;
     if (meRow && meRow.querySelector('.en').textContent === '🎤 …') setRowText(meRow, '🎤');
-    if (aiRow) addKorean(aiRow);
+    if (aiRow) {
+      if (getText(aiRow).trim()) addKorean(aiRow);
+      else aiRow.remove();          // 글자가 하나도 안 왔으면 점 세 개는 지워요
+    }
     aiRow = null;
     meRow = null;
     setTalk();
-    $('msg').textContent = HINT;
+    $('hint').textContent = HINT;
   }
 }
 
 function setTalk() {
-  $('talk').disabled = !ready || aiTalking;
-  $('talk').textContent = recording ? '다 말했어요' : '말하기';
+  const bar = $('bar');
+  bar.classList.toggle('rec', recording);
+  $('talk').disabled = !ready || aiTalking || ending;
+  $('talk').textContent = recording ? '■  다 말했어요' : '🎤';
   // 글자 보내기는 AI가 대답 중이거나 말하는 중에는 잠가요.
   const busy = !ready || aiTalking || recording || ending;
   $('typed').disabled = busy;
   $('send').disabled = busy;
+  if (!busy && !('ontouchstart' in window)) $('typed').focus();
 }
 
 // 글자로 보내기: 말 대신 글을 보내면 AI가 똑같이 목소리와 자막으로 대답해요.
@@ -262,18 +432,19 @@ async function sendText() {
   $('typed').value = '';
   addRow('me', text);
   meRow = null;
-  aiRow = null;
   ws.send(JSON.stringify({ clientContent: {
     turns: [{ role: 'user', parts: [{ text: text }] }],
     turnComplete: true
   } }));
   aiTalking = true;
-  $('msg').textContent = '친구가 대답하고 있어요...';
+  aiRow = addRow('ai', '');   // 대답이 올 때까지 점 세 개
+  $('hint').textContent = '친구가 대답하고 있어요...';
   setTalk();
 }
 
 // AI 목소리(24kHz 16비트 PCM)를 이어서 재생해요.
 function playPCM(b64) {
+  if (!playCtx || playCtx.state === 'closed') return;
   const bin = atob(b64);
   const n = Math.floor(bin.length / 2);
   const buf = playCtx.createBuffer(1, n, 24000);
@@ -292,7 +463,7 @@ function playPCM(b64) {
 }
 
 async function toggleTalk() {
-  if (!ready || aiTalking || !micStream) return;
+  if (!ready || aiTalking || !micStream || ending) return;
   if (!recording) {
     // 혹시 일시정지 상태면 버튼을 누른 지금 깨워요.
     if (micCtx.state === 'suspended') await micCtx.resume();
@@ -304,19 +475,20 @@ async function toggleTalk() {
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = micCtx.createScriptProcessor(4096, 1, 1);
     micNode.onaudioprocess = e => {
-      if (!recording) return;
+      if (!recording || !ws || ws.readyState !== 1) return;
       const b64 = toPCM16k(e.inputBuffer.getChannelData(0), micCtx.sampleRate);
       ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } } }));
     };
     src.connect(micNode);
     micNode.connect(micCtx.destination);
-    $('msg').textContent = '말하는 중...';
+    $('hint').textContent = '듣고 있어요. 다 말했으면 빨간 버튼을 눌러요';
   } else {
     recording = false;
     micNode.disconnect();
     ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
     aiTalking = true;
-    $('msg').textContent = '친구가 대답하고 있어요...';
+    aiRow = addRow('ai', '');   // 대답이 올 때까지 점 세 개
+    $('hint').textContent = '친구가 대답하고 있어요...';
   }
   setTalk();
 }
@@ -338,7 +510,7 @@ function toPCM16k(f32, rate) {
 
 function checkTime() {
   const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
-  $('left').textContent = '이번 수업 남은 시간: ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  $('sub').textContent = '이번 대화 남은 시간 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
   if (left <= 0) endLesson('TIME');
 }
 
@@ -347,16 +519,28 @@ async function endLesson(reason) {
   ending = true;
   clearInterval(tick);
   recording = false;
-  try { if (ws) ws.close(); } catch (e) {}
-  if (micStream) micStream.getTracks().forEach(t => t.stop());
-  if (playCtx) playCtx.close();
-  if (micCtx) micCtx.close();
-  await post({ action: 'end', sessionId: sessionId });   // 시간 기록은 서버가 계산해요
-  $('talk').disabled = true;
-  $('talk').hidden = true;
-  $('chat').hidden = true;
-  $('start').hidden = true;
-  $('msg').textContent = reason === 'TIME' ? '오늘 수업은 여기까지예요. 내일 만나요!' : '수업이 끝났어요.';
+  ready = false;
+  aiTalking = false;
+  if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (e) {} ws = null; }
+  if (micNode) { try { micNode.disconnect(); } catch (e) {} micNode = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (playCtx) { try { playCtx.close(); } catch (e) {} }
+  if (micCtx) { try { micCtx.close(); } catch (e) {} }
+  if (aiRow && !getText(aiRow).trim()) aiRow.remove();
+  aiRow = null;
+  meRow = null;
+  setTalk();
+
+  const sid = sessionId;
+  sessionId = null;
+  try { await post({ action: 'end', sessionId: sid }); } catch (e) {}   // 시간 기록은 서버가 계산해요
+
+  addSystem(reason === 'TIME' ? '이번 대화 시간이 다 됐어요' :
+            reason === 'CLOSED' ? '연결이 끊겼어요' : '대화가 끝났어요');
+  let sec = 0;
+  try { const s = await post({ action: 'status', code: code }); sec = s.remainingTodaySec || 0; } catch (e) {}
+  ending = false;
+  if (code) showStart(sec, '다시 시작하기');
 }
 </script>
 </body>
