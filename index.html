@@ -233,6 +233,7 @@ let renaming = false;
 
 let ws = null, sessionId = null, deadline = 0, ready = false;
 let aiTalking = false, recording = false, ending = false;
+let starting = false, startSeq = 0, pingN = 0;   // 친구를 여러 번 눌러도 대화가 하나만 시작되게 해요
 let micStream = null, micCtx = null, micNode = null, playCtx = null, playTime = 0, tick = null;
 let aiRow = null, meRow = null;   // 지금 채우고 있는 말풍선
 let HINT = '';
@@ -274,6 +275,8 @@ async function login() {
 
 async function logout() {
   stopReplay();
+  startSeq++;            // 시작 중이던 대화가 있으면 취소해요
+  starting = false;
   if (sessionId) await endLesson('USER', true);
   code = null;
   names = {};
@@ -378,10 +381,12 @@ async function saveNames() {
 
 // 친구를 누르면: 하던 대화가 있으면 끝내고, 새 친구와 바로 대화를 시작해요.
 async function choose(id) {
-  if (remainSec <= 0) return;
+  if (remainSec <= 0 || starting || ending) return;   // 두 번 눌러도 한 번만
+  starting = true;
   // 소리용 오디오는 누른 순간에 만들어야 브라우저가 막지 않아요.
   const ctxs = { play: new AudioContext(), mic: new AudioContext() };
   if (sessionId) await endLesson('SWITCH', true);
+  starting = false;
   friend = id;
   $('fImg').src = img(id);
   $('fName').textContent = fname(id);
@@ -524,7 +529,9 @@ function showStart() {
 
 // ---------- 대화 ----------
 async function startLesson(id, ctxs) {
-  if (!code || sessionId || !id) return;
+  if (!code || sessionId || !id || starting) return;
+  starting = true;
+  const my = ++startSeq;
   ctxs = ctxs || { play: new AudioContext(), mic: new AudioContext() };
   playCtx = ctxs.play;
   micCtx = ctxs.mic;
@@ -537,6 +544,14 @@ async function startLesson(id, ctxs) {
     r = await post({ action: 'start', code: code, character: id });
   } catch (e) {
     r = { error: 'SERVER_ERROR' };
+  }
+  starting = false;
+  if (my !== startSeq || !code) {
+    // 기다리는 동안 나가기를 눌렀으면, 받은 대화는 바로 끝내서 시간을 돌려받아요.
+    if (r.sessionId) post({ action: 'end', sessionId: r.sessionId }).catch(() => {});
+    ctxs.play.close();
+    ctxs.mic.close();
+    return;
   }
   if (r.error) {
     playCtx.close();
@@ -559,6 +574,11 @@ async function startLesson(id, ctxs) {
     });
   } catch (e) {
     micStream = null;   // 마이크가 없어도 글자로는 대화할 수 있어요.
+  }
+  if (sessionId !== r.sessionId) {
+    // 마이크 허락을 기다리는 동안 대화가 끝났어요 (나가기·친구 바꾸기).
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+    return;
   }
 
   // 임시 토큰은 한 번만 쓰여요. 연결 설정(친구 이름·성격·목소리)은 서버가 토큰에 묶어 두었어요.
@@ -583,6 +603,7 @@ async function startLesson(id, ctxs) {
   $('talk').hidden = !micStream;      // 마이크가 없으면 말하기 버튼은 숨기고 글자만 써요
   HINT = micStream ? '🎤를 누르고 말하거나, 영어로 써서 보내 봐' : '마이크가 꺼져 있어요. 글자로 써서 보내 봐';
   setTalk();
+  pingN = 0;
   tick = setInterval(checkTime, 1000);
   checkTime();
 }
@@ -741,7 +762,15 @@ function toPCM16k(f32, rate) {
 function checkTime() {
   const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
   $('sub').textContent = '이번 대화 남은 시간 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-  if (left <= 0) endLesson('TIME');
+  if (left <= 0) { endLesson('TIME'); return; }
+  // 1분마다 서버에 '아직 대화 중'이라고 알려요. 앱이 강제로 닫혀도 그때까지만 시간이 기록돼요.
+  if (++pingN % 60 === 0 && sessionId) {
+    const sid = sessionId;
+    post({ action: 'ping', sessionId: sid }).then(p => {
+      // 다른 기기에서 같은 코드로 새 대화를 시작했으면 이 대화는 끝내요.
+      if (p && p.error === 'NO_SESSION' && sessionId === sid) endLesson('CLOSED');
+    }).catch(() => {});
+  }
 }
 
 // quiet: 친구 바꾸기·나가기처럼 바로 다른 화면으로 갈 때는 아래쪽 화면을 다시 그리지 않아요.
