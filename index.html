@@ -218,7 +218,9 @@ const MSG = {
   DAILY_LIMIT: '오늘은 다 했어요. 내일 만나요!',
   START_LIMIT: '오늘 연결을 너무 많이 했어요. 내일 만나요!',
   UPSTREAM: '연결이 안 돼요. 엄마 아빠에게 알려 주세요',
-  SERVER_ERROR: '잠깐 문제가 생겼어요'
+  SERVER_ERROR: '잠깐 문제가 생겼어요',
+  TOO_LONG: '너무 길어요. 조금 짧게 말해 볼래?',
+  TRANSCRIBE_LIMIT: '오늘은 말하기를 많이 했어요. 글자로 써서 보내 봐'
 };
 const $ = id => document.getElementById(id);
 
@@ -636,11 +638,6 @@ function onMsg(m) {
     if (!aiRow) aiRow = addRow('ai', '');
     aiRow._audio.push(p.inlineData.data);
   });
-  // 아이가 말로 한 내용은 오른쪽 말풍선에 글자로 보여 줘요.
-  if (sc.inputTranscription && sc.inputTranscription.text && meRow) {
-    const cur = meRow.querySelector('.en').textContent;
-    setRowText(meRow, (cur === '🎤 …' ? '' : cur) + sc.inputTranscription.text);
-  }
   // AI 대답은 왼쪽 말풍선에 이어 붙여요.
   if (sc.outputTranscription && sc.outputTranscription.text) {
     if (!aiRow) aiRow = addRow('ai', '');
@@ -712,6 +709,11 @@ function playPCM(b64) {
   playTime = t + buf.duration;
 }
 
+// 말하기: 말한 소리는 기기에 모아 두었다가, 서버가 '고치지 않고 그대로' 받아 적어요.
+// 받아 적은 글을 대화창에 보여 주고, 그 글을 AI 친구에게 보내요. 그래서 틀린 말도 그대로 보고 고쳐 줄 수 있어요.
+let clip = [], clipLen = 0;
+const MAX_CLIP = 16000 * 30;   // 30초까지
+
 async function toggleTalk() {
   if (!ready || aiTalking || !micStream || ending) return;
   if (!recording) {
@@ -721,30 +723,64 @@ async function toggleTalk() {
     if (playCtx.state === 'suspended') await playCtx.resume();
     recording = true;
     aiRow = null;
-    meRow = addRow('me', '🎤 …');   // 말한 글자가 오면 여기에 채워요
-    ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+    clip = [];
+    clipLen = 0;
+    meRow = addRow('me', '🎤 …');
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = micCtx.createScriptProcessor(4096, 1, 1);
     micNode.onaudioprocess = e => {
-      if (!recording || !ws || ws.readyState !== 1) return;
-      const b64 = toPCM16k(e.inputBuffer.getChannelData(0), micCtx.sampleRate);
-      ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } } }));
+      if (!recording) return;
+      const pcm = toPCM16k(e.inputBuffer.getChannelData(0), micCtx.sampleRate);
+      clip.push(pcm);
+      clipLen += pcm.length;
+      if (clipLen >= MAX_CLIP) toggleTalk();   // 30초가 넘으면 자동으로 끝내요
     };
     src.connect(micNode);
     micNode.connect(micCtx.destination);
     $('hint').textContent = '듣고 있어요. 다 말했으면 빨간 버튼을 눌러요';
-  } else {
-    recording = false;
-    micNode.disconnect();
-    ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
-    aiTalking = true;
-    aiRow = addRow('ai', '');   // 대답이 올 때까지 점 세 개
-    $('hint').textContent = fname(friend) + ' 친구가 대답하고 있어요...';
+    setTalk();
+    return;
   }
+
+  recording = false;
+  try { micNode.disconnect(); } catch (e) {}
+  const row = meRow;
+  meRow = null;
+  aiTalking = true;            // 받아 적는 동안에는 다른 버튼을 잠가요
+  setTalk();
+  setRowText(row, '✍️ 받아 적는 중…');
+  $('hint').textContent = '네가 한 말을 그대로 받아 적고 있어요...';
+
+  const pcm = new Int16Array(clipLen);
+  let off = 0;
+  clip.forEach(c => { pcm.set(c, off); off += c.length; });
+  clip = [];
+  let r;
+  try {
+    r = await post({ action: 'transcribe', code: code, audio: b64(pcm) });
+  } catch (e) {
+    r = { error: 'SERVER_ERROR' };
+  }
+  if (!ready || ending) return;   // 그 사이에 대화가 끝났어요
+  const text = (r && r.text || '').trim();
+  if (!text) {
+    row.remove();
+    aiTalking = false;
+    $('hint').textContent = r && r.error ? (MSG[r.error] || '받아 적지 못했어요. 다시 말해 볼래?') : '잘 안 들렸어요. 다시 말해 볼래?';
+    setTalk();
+    return;
+  }
+  setRowText(row, text);
+  ws.send(JSON.stringify({ clientContent: {
+    turns: [{ role: 'user', parts: [{ text: text }] }],
+    turnComplete: true
+  } }));
+  aiRow = addRow('ai', '');   // 대답이 올 때까지 점 세 개
+  $('hint').textContent = fname(friend) + ' 친구가 대답하고 있어요...';
   setTalk();
 }
 
-// 마이크 소리를 16kHz 16비트 PCM으로 바꿔 base64로 돌려줘요.
+// 마이크 소리를 16kHz 16비트 PCM으로 바꿔요.
 function toPCM16k(f32, rate) {
   const ratio = rate / 16000;
   const n = Math.floor(f32.length / ratio);
@@ -753,9 +789,12 @@ function toPCM16k(f32, rate) {
     const s = Math.max(-1, Math.min(1, f32[Math.floor(i * ratio)]));
     out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
   }
-  const u8 = new Uint8Array(out.buffer);
+  return out;
+}
+function b64(int16) {
+  const u8 = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
   let bin = '';
-  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(bin);
 }
 
